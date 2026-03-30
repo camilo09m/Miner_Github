@@ -1,0 +1,4 @@
+javalang==0.13.0
+psycopg2-binary==2.9.9
+redis==5.0.4
+requests==2.32.3

@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: github_miner_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: github_miner
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d github_miner"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: github_miner_redis
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  miner:
+    build:
+      context: .
+      dockerfile: miner/Dockerfile
+    container_name: github_miner_worker
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_PER_PAGE: ${GITHUB_PER_PAGE:-20}
+      GITHUB_MIN_STARS: ${GITHUB_MIN_STARS:-100}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
+      REPO_TIMEOUT_SECONDS: ${REPO_TIMEOUT_SECONDS:-30}
+      MAX_FILE_BYTES: ${MAX_FILE_BYTES:-409600}
+      STOPWORDS: ${STOPWORDS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_STREAM_NAME: word_occurrences
+      REDIS_PROCESSED_SET: processed_repositories
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: github_miner
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  visualizer:
+    build:
+      context: .
+      dockerfile: visualizer/Dockerfile
+    container_name: github_miner_dashboard
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_STREAM_NAME: word_occurrences
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: github_miner
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
